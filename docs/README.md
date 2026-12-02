@@ -22,6 +22,13 @@ is filling in (a few minutes a night after that). It runs from `main` only, and 
 until the repository has the `CLOUDFLARE_R2_TOKEN` secret (the first step checks, before any shop is
 read).
 
+It runs on GitHub's **Ubuntu 24.04** runner, named as such rather than `ubuntu-latest`: when
+`ubuntu-latest` became Ubuntu 26.04 in mid-November 2026, Playwright 1.56 could not install Chromium
+there, every night's run failed at that step from 2026-11-15 to 2026-12-01, and the calendar ran out
+of events (December's never came). Move to a newer runner only together with a Playwright version
+that supports it. If the browser still won't install, that step now only warns: Tonamel is skipped
+for the night and every other shop is read and published.
+
 A push to `main` that changes `manual_events.json` also runs it, in under a minute: it downloads the
 published `events.json`, replaces its hand-kept events with the file's (`build_events.py --manual-only`) and
 publishes that. No shop is read again, so the shops are still read once a night.
@@ -214,6 +221,7 @@ skipped, and the log says so).
 | The 大会 tab says the list is coming | `events.json` was never published: is the secret set, and did the last run go green? |
 | One shop's events are missing | The run log says how many events each shop gave (`hareruya: 0 events` means its page changed; fix its parser) |
 | Events are a day old | Normal: the file is read once a night |
+| Events stop after a date, next month's never come | The nightly run is failing: look at the latest "Tournament calendar nightly" run in GitHub Actions (a red run publishes nothing, so the calendar keeps the last good file and runs dry). In November 2026 it was the runner image: see "When it runs" |
 | A new store is missing | Add it to `HARERUYA`, `AMENITY` or `YELLOWSUB`; a store that lists its events on Tonamel appears by itself |
 | An event from a calendar picture is missing | Is its day still ahead, and does the entry in `manual_events.json` hold together? The log's `manual: left out …` lines say which entries were dropped; an event the store also lists on Tonamel shows Tonamel's entry instead |
 | MINT's events stop after a month | MINT posts each month's picture near the month's end; read the new pictures into `manual_events.json` |
