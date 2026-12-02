@@ -40,4 +40,5 @@ jobs:
       - name: Commit the results
         run: |
           git config user.name "probe"; git config user.email "probe@users.noreply.github.com"
-          git add probe/out; git commit -m "probe results"; git push
+          cat probe/out/counts.txt; grep -E "events|stopped|failed|rror" probe/out/build.log | head -80 || true
+          git add -f probe/out; git commit -m "probe results"; git push
