@@ -38,7 +38,10 @@ concurrency:
 jobs:
   read:
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    # Ubuntu 24.04, not ubuntu-latest: ubuntu-latest became 26.04 in mid-November 2026, where
+    # Playwright 1.56 can't install Chromium, and that failure stopped every night's run from
+    # 2026-11-15 to 2026-12-01 (no shop read, so December's events never came; docs/README.md)
+    runs-on: ubuntu-24.04
     timeout-minutes: 95
     steps:
       # first, before any shop is read: can we publish at all?
@@ -58,11 +61,16 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
-      # cryptography for Amenity Dream's certificate; a headless Chromium for Tonamel's search page
+      # cryptography for Amenity Dream's certificate; a headless Chromium for Tonamel's search page.
+      # The browser is only for Tonamel: if it won't install, the other shops are still read
+      # (build_events.py then logs "tonamel: playwright is not installed").
       - if: github.event_name != 'push'
         run: |
-          pip install cryptography playwright==1.56.0
-          python3 -m playwright install --with-deps chromium
+          pip install cryptography
+          if ! { pip install playwright==1.56.0 && python3 -m playwright install --with-deps chromium; }; then
+            echo "::warning::The headless Chromium did not install: Tonamel is not read tonight, the other shops are"
+            pip uninstall -y -q playwright || true
+          fi
 
       # the chosen shops' calendar pictures on X, read automatically (x_reader.py): only with both
       # secrets; yesterday's x_events.json says which posts are already read. A failure here never
