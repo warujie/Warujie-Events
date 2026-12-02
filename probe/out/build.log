@@ -1,0 +1,12 @@
+hareruya: 10128 events (460 s)
+amenity: 115 events (161 s)
+yellowsub: 386 events (115 s)
+  tonamel: stopped at the end of the list (last date 2099-06-01)
+  tonamel: 87 offline events from 4 lists
+  tonamel: towns with no station yet (add them to CITY_TOWN_AREA): 下新川郡朝日町泊、台東区秋葉原、周南市古市、大分市東鶴崎、大網白里市駒込、大阪市喜連西、大阪市都島本通、宇土市本町、射水市大門、広島市土橋町、札幌市南郷通、熊本市近見、神戸市北長狭通、薩摩川内市向田本町、袋井市永楽町、那覇市おもろまち、須坂市南横町
+tonamel: 70 events (22 s)
+cardwings: 15 events (19 s)
+manual: 14 events (0 s)
+  hareruya fees: out of time for tonight
+  hareruya fees: 647 pages read; 1619 of 1619 store-and-name pairs known, 874 still to read
+Wrote 10677 events to probe/out/fresh.json (2756 KB)
