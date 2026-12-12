@@ -659,7 +659,15 @@ MANUAL_LINKS = {
     "mint": re.compile(r"https://mint-web\.jp/\?pid=\d{1,12}"),
     # CANTRIP's monthly schedule picture on its store page, read by x_reader.py (the owner's request, 2026-10-26)
     "cantrip": re.compile(r"https://cantripmtg\.com/pages/hachiojistore"),
+    # the big conventions and premier events in Japan (MagicCon, BIG MAGIC's Players Convention, マジック大戦祭,
+    # Magic Spotlight; the owner's request, 2026-12-12), kept by hand from their organisers' announcements and
+    # linking to the event's own page: Wizards' (mtgfestivals.com, magic.wizards.com, mtg-jp.com), BIG MAGIC's,
+    # or the organiser's page for マジック大戦祭 (cardbox.nextone-iga.co.jp)
+    "con": re.compile(r"https://(?:[a-z0-9-]+\.mtgfestivals\.com|magic\.wizards\.com|mtg-jp\.com|ssl\.bigmagic\.net"
+                      r"|mtg\.bigweb\.co\.jp|cardbox\.nextone-iga\.co\.jp)/[A-Za-z0-9_./?=&%-]{0,200}"),
 }
+# conventions are announced months ahead: they stay in the published file this many days ahead (shops' events: --days)
+CON_DAYS = 400
 
 
 def read_manual(today, log):
@@ -678,7 +686,7 @@ def read_manual(today, log):
     for r in rows:
         shop = r.get("shop") or "x"
         url = str(r.get("url") or "").replace("https://twitter.com/", "https://x.com/")
-        url = url if shop == "mint" else url.split("?")[0]
+        url = url if shop in ("mint", "con") else url.split("?")[0]
         ok = (shop in MANUAL_LINKS and MANUAL_LINKS[shop].fullmatch(url)
               and re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(r.get("d") or "")) and re.fullmatch(r"(\d{1,2}:\d{2})?", str(r.get("t") or ""))
               and isinstance(r.get("p"), int) and 1 <= r["p"] <= 47 and r.get("store") and r.get("name"))
@@ -758,6 +766,8 @@ def write(path, data, log):
 
 
 def keep(e, first, last):
+    if e.get("shop") == "con":         # a convention: kept from its announcement, up to CON_DAYS ahead
+        last = max(last, (datetime.fromisoformat(first) + timedelta(days=CON_DAYS)).date().isoformat())
     if not (first <= e["d"] <= last) or not e["name"]:
         return False
     if "[毎日開催]" in e["name"]:      # Hareruya's standing daily league, on every day of every store
