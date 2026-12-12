@@ -103,9 +103,15 @@ forbids automated collection without written permission, and pages need a login)
     is not announced), and the link is the event's own page (`MANUAL_LINKS["con"]`: mtgfestivals.com,
     magic.wizards.com, mtg-jp.com, BIG MAGIC's pages, the マジック大戦祭 organiser's page). Linking only:
     those sites are never read by the reader. As they are announced months ahead, `keep()` keeps them up
-    to `CON_DAYS` (400) days ahead, where shops' events stop at `--days` (35). The site gives them a 🏆,
-    a 大型イベント tag and a strip of the coming ones at the top of the 大会 tab (the site's
-    `docs/other-pages.md`, "Tournaments tab"). Check the list when a new one is announced (MagicCon and
+    to `CON_DAYS` (400) days ahead, where shops' events stop at `--days` (35). Each day may also give
+    `t_to` (when the day ends) and `info`, the same on every day of the convention (the owner's request of
+    2026-12-12: tap it for the prices and whether it is sold out), checked by `con_info()`: `addr`, `s` and
+    `s_note` (the sale status, one of `CON_STATUS`: ok, few, part, out, soon, end), `tickets` (each `n`, `fee`,
+    `early`, `early_to`, `s`, `note`), `about` (lines on what is on), `note`, `buy` (the ticket shop,
+    `CON_BUY_LINK`) and `checked` (the day Claude checked it by hand). Nothing reads the ticket shops: the
+    status is only as fresh as `checked`, so check it again when a sale opens or ends. The site gives them
+    a convention badge icon, a 大型イベント tag, a box of the coming ones at the top of the 大会 tab and a
+    details view (the site's `docs/other-pages.md`, "Tournaments tab"). Check the list when a new one is announced (MagicCon and
     マジック大戦祭 dates come from Wizards' announcements; Players Convention from BIG MAGIC's).
   An entry without a date, an `HH:MM` time (or none), a prefecture 1–47 or a link of its kind is
   left out, and the log's `manual: left out …` lines say so. **Duplicates merge** (the owner's
