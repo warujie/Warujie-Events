@@ -5,7 +5,7 @@
 | File | What it does |
 |---|---|
 | [`build_events.py`](../build_events.py) | Reads the shops' event pages and Tonamel's MTG event search, adds the events read by hand from shops' calendar pictures, and writes `events.json` (the next 35 days) |
-| [`manual_events.json`](../manual_events.json) | The Magic events read by hand from shops' calendar pictures: posts on X and MINT's schedule pages ("Calendar pictures" below) |
+| [`manual_events.json`](../manual_events.json) | The Magic events read by hand from shops' calendar pictures (posts on X and MINT's schedule pages) and the big conventions (MagicCon, Players Convention…): "Calendar pictures" below |
 | [`x_reader.py`](../x_reader.py), [`x_accounts.json`](../x_accounts.json) | Reads the calendar pictures of the shops' X accounts listed in `x_accounts.json` automatically, each night, into `x_events.json` (kept in R2): "Calendar pictures on X, read automatically" below |
 | [`.github/workflows/events-nightly.yml`](../.github/workflows/events-nightly.yml) | Runs it every night and publishes `events.json` (and Hareruya's fee cache, `hareruya_fees.json`) to R2; a change to `manual_events.json` on `main` updates only those events at once |
 
@@ -87,7 +87,7 @@ forbids automated collection without written permission, and pages need a login)
   automatic later): many shops post their month's events as one calendar picture, mixing every
   game. Claude reads the picture, lists the Magic events (date, start time, format, name) for the
   owner to check, and they go into `manual_events.json` with the shop's name, prefecture and city
-  and a link back. Two kinds (`shop`, checked against `MANUAL_LINKS`):
+  and a link back. Three kinds (`shop`, checked against `MANUAL_LINKS`):
   - `x`: posts on X, from a picture the owner hands over. x.com is never read (its `robots.txt`
     forbids automated reading; the only permitted route is X's paid API). The link is the post, or
     the shop's X account (where its calendars are) when the post's own link isn't known.
@@ -96,6 +96,23 @@ forbids automated collection without written permission, and pages need a login)
     `?mode=cate&cbid=2870672`, each with a picture per month (the next month's appears near the
     month's end). The link is the store's page. MINT GAMES MTG (東日本橋) takes every entry
     through Tonamel, so its events come from there.
+  - `con`: the big conventions and premier events in Japan (the owner's request, 2026-12-12): MagicCon,
+    BIG MAGIC's Players Convention (プレイヤーズコンベンション, with the Champions Cup Final), Wizards' and
+    the shops' マジック大戦祭 and Magic Spotlight. Claude adds them by hand from the organisers' public
+    announcements, one entry per day (`1日目`, `2日目`…), `store` the venue (or the host while the venue
+    is not announced), and the link is the event's own page (`MANUAL_LINKS["con"]`: mtgfestivals.com,
+    magic.wizards.com, mtg-jp.com, BIG MAGIC's pages, the マジック大戦祭 organiser's page). Linking only:
+    those sites are never read by the reader. As they are announced months ahead, `keep()` keeps them up
+    to `CON_DAYS` (400) days ahead, where shops' events stop at `--days` (35). Each day may also give
+    `t_to` (when the day ends) and `info`, the same on every day of the convention (the owner's request of
+    2026-12-12: tap it for the prices and whether it is sold out), checked by `con_info()`: `addr`, `s` and
+    `s_note` (the sale status, one of `CON_STATUS`: ok, few, part, out, soon, end), `tickets` (each `n`, `fee`,
+    `early`, `early_to`, `s`, `note`), `about` (lines on what is on), `note`, `buy` (the ticket shop,
+    `CON_BUY_LINK`) and `checked` (the day Claude checked it by hand). Nothing reads the ticket shops: the
+    status is only as fresh as `checked`, so check it again when a sale opens or ends. The site gives them
+    a convention badge icon, a 大型イベント tag, a box of the coming ones at the top of the 大会 tab and a
+    details view (the site's `docs/other-pages.md`, "Tournaments tab"). Check the list when a new one is announced (MagicCon and
+    マジック大戦祭 dates come from Wizards' announcements; Players Convention from BIG MAGIC's).
   An entry without a date, an `HH:MM` time (or none), a prefecture 1–47 or a link of its kind is
   left out, and the log's `manual: left out …` lines say so. **Duplicates merge** (the owner's
   request, 2026-10-25): a hand-kept event at the same store and day as an event read from Tonamel

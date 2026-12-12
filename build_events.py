@@ -659,7 +659,46 @@ MANUAL_LINKS = {
     "mint": re.compile(r"https://mint-web\.jp/\?pid=\d{1,12}"),
     # CANTRIP's monthly schedule picture on its store page, read by x_reader.py (the owner's request, 2026-10-26)
     "cantrip": re.compile(r"https://cantripmtg\.com/pages/hachiojistore"),
+    # the big conventions and premier events in Japan (MagicCon, BIG MAGIC's Players Convention, マジック大戦祭,
+    # Magic Spotlight; the owner's request, 2026-12-12), kept by hand from their organisers' announcements and
+    # linking to the event's own page: Wizards' (mtgfestivals.com, magic.wizards.com, mtg-jp.com), BIG MAGIC's,
+    # or the organiser's page for マジック大戦祭 (cardbox.nextone-iga.co.jp)
+    "con": re.compile(r"https://(?:[a-z0-9-]+\.mtgfestivals\.com|magic\.wizards\.com|mtg-jp\.com|ssl\.bigmagic\.net"
+                      r"|mtg\.bigweb\.co\.jp|cardbox\.nextone-iga\.co\.jp)/[A-Za-z0-9_./?=&%-]{0,200}"),
 }
+# conventions are announced months ahead: they stay in the published file this many days ahead (shops' events: --days)
+CON_DAYS = 400
+# a convention's ticket shop: its link in "info" may go there as well as to MANUAL_LINKS["con"]
+CON_BUY_LINK = re.compile(r"https://(?:checkout\.conventions\.leapevent\.tech|[a-z0-9-]+\.mtgfestivals\.com|ssl\.bigmagic\.net|livepocket\.jp|t\.livepocket\.jp)/[A-Za-z0-9_./?=&%-]{0,200}")
+# a ticket's or a convention's sale status: on sale, few left, partly sold out, sold out, not on sale yet, sales over
+CON_STATUS = ("ok", "few", "part", "out", "soon", "end")
+
+
+def con_info(info):
+    """A convention's details (shop "con", the owner's request of 2026-12-12: tap it for the prices and whether it is
+    sold out), kept by hand in manual_events.json and checked here: the address, what is on, the tickets with their
+    prices and sale status, the overall status, the ticket shop's link and the day it was all checked. Anything
+    else is dropped; None when nothing is left."""
+    if not isinstance(info, dict):
+        return None
+    txt = lambda v, n=200: v.strip()[:n] if isinstance(v, str) and v.strip() else None
+    yen = lambda v: v if isinstance(v, int) and 0 <= v <= 1_000_000 else None
+    out = {"addr": txt(info.get("addr"), 120), "s": info.get("s") if info.get("s") in CON_STATUS else None, "s_note": txt(info.get("s_note"), 120),
+           "about": [x for x in (txt(a) for a in (info.get("about") or [])[:8] if isinstance(info.get("about"), list)) if x] or None,
+           "note": txt(info.get("note"), 300), "checked": info.get("checked") if re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(info.get("checked") or "")) else None}
+    buy = str(info.get("buy") or "")
+    out["buy"] = buy if CON_BUY_LINK.fullmatch(buy) or MANUAL_LINKS["con"].fullmatch(buy) else None
+    tickets = []
+    for t in (info.get("tickets") or [])[:12] if isinstance(info.get("tickets"), list) else []:
+        if not isinstance(t, dict) or not txt(t.get("n")):
+            continue
+        tk = {"n": txt(t["n"], 80), "fee": yen(t.get("fee")), "early": yen(t.get("early")),
+              "early_to": t.get("early_to") if re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(t.get("early_to") or "")) else None,
+              "s": t.get("s") if t.get("s") in CON_STATUS else None, "note": txt(t.get("note"), 120)}
+        tickets.append({k: v for k, v in tk.items() if v is not None})
+    out["tickets"] = tickets or None
+    out = {k: v for k, v in out.items() if v is not None}
+    return out or None
 
 
 def read_manual(today, log):
@@ -678,7 +717,7 @@ def read_manual(today, log):
     for r in rows:
         shop = r.get("shop") or "x"
         url = str(r.get("url") or "").replace("https://twitter.com/", "https://x.com/")
-        url = url if shop == "mint" else url.split("?")[0]
+        url = url if shop in ("mint", "con") else url.split("?")[0]
         ok = (shop in MANUAL_LINKS and MANUAL_LINKS[shop].fullmatch(url)
               and re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(r.get("d") or "")) and re.fullmatch(r"(\d{1,2}:\d{2})?", str(r.get("t") or ""))
               and isinstance(r.get("p"), int) and 1 <= r["p"] <= 47 and r.get("store") and r.get("name"))
@@ -691,6 +730,9 @@ def read_manual(today, log):
         e = {"d": r["d"], "t": r.get("t") or "", "p": r["p"], "c": r.get("c") or "", "shop": shop,
              "store": r["store"], "name": r["name"], "url": url, "f": fs, "fee": fee, "fee_to": fee_to,
              "a": str(r.get("a") or "")[:12]}
+        if shop == "con":   # a convention: when its day ends, and its details (con_info())
+            e["t_to"] = r.get("t_to") if re.fullmatch(r"\d{1,2}:\d{2}", str(r.get("t_to") or "")) else ""
+            e["info"] = con_info(r.get("info"))
         # an event read automatically (x_events.json) gives way to the same event checked by hand
         if r["auto"] and any(same_event(e, m) for m in out if not m.get("auto")):
             continue
@@ -744,7 +786,7 @@ def tidy(events):
     for e in unique:   # no empty fields in the file
         e.pop("auto", None)
         e["a"] = e.get("a") or store_area(e["shop"], e["store"])
-        for x in ("f", "fee", "fee_to", "a"):
+        for x in ("f", "fee", "fee_to", "a", "t_to", "info"):
             if e.get(x) is None or e.get(x) == [] or e.get(x) == "":
                 e.pop(x, None)
     return unique
@@ -758,6 +800,8 @@ def write(path, data, log):
 
 
 def keep(e, first, last):
+    if e.get("shop") == "con":         # a convention: kept from its announcement, up to CON_DAYS ahead
+        last = max(last, (datetime.fromisoformat(first) + timedelta(days=CON_DAYS)).date().isoformat())
     if not (first <= e["d"] <= last) or not e["name"]:
         return False
     if "[毎日開催]" in e["name"]:      # Hareruya's standing daily league, on every day of every store
