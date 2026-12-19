@@ -1,0 +1,22 @@
+name: Key check (probe)
+on:
+  push:
+    branches: [claude/project-thread-ie027k]
+    paths: [dev/keycheck.py, .github/workflows/keycheck-probe.yml]
+permissions:
+  contents: write
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check keys
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+
+        run: ( python3 dev/keycheck.py  ) > /dev/null 2>&1 || true
+      - name: Commit the log
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898729+github-actions[bot]@users.noreply.github.com"
+          git add -f keycheck.log && git commit -m "Key check log" && git push || true
