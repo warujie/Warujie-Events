@@ -25,3 +25,4 @@ if "check_topdeck" in sys.argv:
     out.append("TOPDECK_API_KEY: not set" if not t else call("TOPDECK_API_KEY", "https://topdeck.gg/api/v2/tournaments", dict(ua, **{"Authorization": t, "Content-Type": "application/json"}), body))
 open("keycheck.log", "w").write("\n".join(out) + "\n")
 print("\n".join(out))
+# re-run 2026-12-21T12:36:24Z
