@@ -4,7 +4,7 @@
 
 | File | What it does |
 |---|---|
-| [`build_events.py`](../build_events.py) | Reads the shops' event pages and Tonamel's MTG event search, adds the events read by hand from shops' calendar pictures, and writes `events.json` (the next 35 days) |
+| [`build_events.py`](../build_events.py) | Reads the shops' event pages, two shops' Google Calendars and Tonamel's MTG event search, adds the events read by hand from shops' calendar pictures, and writes `events.json` (the next 35 days) |
 | [`manual_events.json`](../manual_events.json) | The Magic events read by hand from shops' calendar pictures (posts on X and MINT's schedule pages) and the big conventions (MagicCon, Players Convention…): "Calendar pictures" below |
 | [`x_reader.py`](../x_reader.py), [`x_accounts.json`](../x_accounts.json) | Reads the calendar pictures of the shops' X accounts listed in `x_accounts.json` automatically, each night, into `x_events.json` (kept in R2): "Calendar pictures on X, read automatically" below |
 | [`.github/workflows/events-nightly.yml`](../.github/workflows/events-nightly.yml) | Runs it every night and publishes `events.json` (and Hareruya's fee cache, `hareruya_fees.json`) to R2; a change to `manual_events.json` on `main` updates only those events at once |
@@ -40,6 +40,16 @@ Cloudflare API token that may only edit R2, made the same way as warujie-prices'
 name (Cloudflare → My Profile → API Tokens → Create Token → Custom token → Account · Workers R2
 Storage · Edit). The workflow turns it into the S3-style key pair `aws s3 cp` needs. Never write it
 anywhere else.
+
+## The Google API key
+
+`GOOGLE_API_KEY` (same place as the secret above): a Google Cloud API key allowed only the Google Calendar
+API, for the shops' own calendars ("Shops' Google Calendars" below). It is free (the Calendar API has no
+charge, and the reader makes two calls a night). Make it at console.cloud.google.com: create a project,
+APIs & Services → Library → Google Calendar API → Enable, then Credentials → Create credentials → API key,
+and under the key's restrictions choose "Restrict key" → Google Calendar API. Without it the shops'
+calendars are skipped (the log says so) and everything else is read as before. The key goes in the
+address of each call, so the reader never prints the address.
 
 ## How `build_events.py` reads each shop
 
@@ -126,6 +136,23 @@ forbids automated collection without written permission, and pages need a login)
   game 156), both stores (`CARDWINGS_STORES`: 秋葉原駅前店, 八王子駅前店), newest entries first, up to
   `CARDWINGS_MAX_PAGES` pages until a page holds no coming event. Each links to its event page; the
   fee is the 参加料 column (a pack to buy instead is no fee). `shop` `cardwings`.
+- **Shops' Google Calendars** (`read_gcal()`, the owner's yes of 2026-12-25): shops that show a public
+  Google Calendar of their events on their own site, in `GCAL_SHOPS` (the calendar's id, the store, its
+  prefecture and city, and its page): ABSOLUTE ZERO (中城村, on its own site islandwalker.akazunoma.com)
+  and 東京MTG (千代田区, its イベントカレンダー page; the id is the `src` of the calendar on that page,
+  which Google now writes in base64). calendar.google.com's `robots.txt` disallows its pages and its
+  iCal feeds, so they are read only through Google's Calendar API (`GCAL_API`, secret `GOOGLE_API_KEY`
+  above), one call per calendar, with each repeating event expanded into its days by Google
+  (`singleEvents`). `parse_gcal()` keeps timed entries that are Magic: not another game, a day off or a
+  stream (`GCAL_NOT_MAGIC`: Flesh and Blood, Silver Age, ポケモン, 定休日, 配信…), and with a Magic word
+  in the title (`GCAL_MAGIC`), a format, or a フォーマット line in the notes. The name is the title's
+  Japanese half (`gcal_name()`: コマンダー交流会甘口/Commander Social Gathering → コマンダー交流会甘口),
+  the format the title's or the notes' フォーマット line, and the fee the notes' 参加費 line
+  (`gcal_fee()`; two sums, 4000円もしくは5000円, are `fee` and `fee_to`). Each links to the shop's page,
+  never to Google. `shop` `gcal`. The same event read by hand from the shop's picture gives way to the
+  calendar's, but its fee wins (a repeating entry's notes can be older than the month's picture); the
+  same event on Tonamel wins over the calendar's (`tidy()`). **To add a shop:** a line in `GCAL_SHOPS`,
+  with the owner's yes.
 - **CANTRIP** (the owner's request of 2026-10-26, in place of its X posts): the monthly schedule
   picture on its 八王子 store page, listed under `pages` in `x_accounts.json` and read by
   `x_reader.py` (below) in each nightly run: one page a night, and the picture is read only when it
@@ -209,8 +236,8 @@ forbids automated collection without written permission, and pages need a login)
 
 One entry per event from today (Japan time) to 35 days ahead, sorted by day and start time. `t` is
 "" when the shop gives no time; `p` is the prefecture's JIS number (1–47), `c` the city or Tokyo
-ward, `a` the store's neighbourhood (above; left out when unknown); `shop` is `hareruya`, `amenity`, `yellowsub`, `tonamel`, `mint` or `x` (the site's
-`EVENT_SHOPS`); `store` is the store (for Tonamel, the organiser's name); `url` is the event's own
+ward, `a` the store's neighbourhood (above; left out when unknown); `shop` is `hareruya`, `amenity`, `yellowsub`, `tonamel`, `cardwings`, `cantrip`, `gcal` (a shop's own
+Google Calendar), `mint`, `x` or `con` (the site's `EVENT_SHOPS`); `store` is the store (for Tonamel, the organiser's name); `url` is the event's own
 page (Hareruya, Tonamel, MINT's Tonamel events), the post on X (`x`) or the store's schedule (the
 others); `sources` counts each reader's events (`manual`: the calendar pictures); `f` lists the formats (`standard`,
 `pioneer`, `modern`, `legacy`, `vintage`, `pauper`, `commander`, `premodern`, `limited`), left out
@@ -240,6 +267,7 @@ skipped, and the log says so).
 | Events are a day old | Normal: the file is read once a night |
 | Events stop after a date, next month's never come | The nightly run is failing: look at the latest "Tournament calendar nightly" run in GitHub Actions (a red run publishes nothing, so the calendar keeps the last good file and runs dry). In November 2026 it was the runner image: see "When it runs" |
 | A new store is missing | Add it to `HARERUYA`, `AMENITY` or `YELLOWSUB`; a store that lists its events on Tonamel appears by itself |
+| ABSOLUTE ZERO's or 東京MTG's calendar events are missing | The log's `gcal` lines: "no GOOGLE_API_KEY secret" means the secret isn't set; an HTTP error 400/403 means the key is wrong or not allowed the Calendar API, 404 that the shop's calendar is no longer public (check its `src` on the shop's page) |
 | An event from a calendar picture is missing | Is its day still ahead, and does the entry in `manual_events.json` hold together? The log's `manual: left out …` lines say which entries were dropped; an event the store also lists on Tonamel shows Tonamel's entry instead |
 | MINT's events stop after a month | MINT posts each month's picture near the month's end; read the new pictures into `manual_events.json` |
 | A Tonamel event is missing | Online and cancelled events are left out, and so are events whose address names no prefecture `place_of()` knows; the log's `tonamel: stopped at …` line says why the list ended |

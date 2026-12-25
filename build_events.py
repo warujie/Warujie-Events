@@ -19,6 +19,9 @@ Sources:
                  (KAYAC's tournament site; the owner's request of 2026-10-25): its event-search
                  page opened in a headless browser (Playwright), keeping the lists the page
                  itself loads; offline events only
+  Google Calendars  the public calendars two shops show on their own sites (ABSOLUTE ZERO,
+                 東京MTG; the owner's yes of 2026-12-25), through Google's Calendar API (secret
+                 GOOGLE_API_KEY; calendar.google.com's robots.txt disallows its pages and feeds)
   Pictures       shops' event calendars posted as pictures, read by hand (the owner's choice,
                  2026-10-25: by hand first, automatic later) and kept in manual_events.json:
                  shops' posts on X, from a picture the owner hands over (x.com itself is never
@@ -648,6 +651,92 @@ def read_cardwings(today, log):
     return events
 
 
+# ---- shops' own Google Calendars (the owner's yes, 2026-12-25): the public calendars the shops show on
+# their own sites, read through Google's Calendar API with the GOOGLE_API_KEY secret (calendar.google.com's
+# robots.txt disallows its pages and feeds, so only the API is used); each event links to the shop's page
+GCAL_SHOPS = [
+    {"id": "islandwalker4thedition@gmail.com", "store": "ABSOLUTE ZERO", "p": 47, "c": "中城村",
+     "page": "https://islandwalker.akazunoma.com/index.htm"},
+    {"id": "tokyomtg.com_8esg1cqmsbbffc74nn57gldc18@group.calendar.google.com", "store": "東京MTG", "p": 13, "c": "千代田区",
+     "page": "https://tokyomtg.com/content.html?p=eventcalendar"},
+]
+GCAL_API = "https://www.googleapis.com/calendar/v3/calendars/{id}/events"
+# entries that aren't Magic events: other games, days off, the shops' streams
+GCAL_NOT_MAGIC = re.compile(r"flesh\s*(?:and|&)\s*blood|\bfab\b|silver\s*age|armory|ポケモン|ポケカ|ワンピース|遊戯王|デュエマ|"
+                            r"デュエル・?マスターズ|ヴァンガード|ロルカナ|lorcana|ガンダム|ユニオンアリーナ|定休|休業|休み|holiday|closed|"
+                            r"配信|youtube|生放送|誕生日|の日$", re.I)
+GCAL_MAGIC = re.compile(r"プレリリース|ドラフト|シールド|統率者|コマンダー|PWS|FNM|フライデーナイト|プレインズウォーカー|ショーダウン|"
+                        r"magic|mtg|マジック|杯|大会|トーナメント|予選|commander|draft|sealed|prerelease|showdown|league|リーグ", re.I)
+
+
+def gcal_text(html):
+    """A Google Calendar description as plain lines (it may be HTML or plain text)."""
+    t = re.sub(r"<br\s*/?>|</p>|</div>", "\n", html or "", flags=re.I)
+    t = htmllib.unescape(re.sub(r"<[^>]+>", "", t))
+    return unicodedata.normalize("NFKC", t)
+
+
+def gcal_name(summary):
+    """'コマンダー交流会甘口/Commander Social Gathering' -> 'コマンダー交流会甘口': the Japanese half of a two-language title."""
+    s = re.sub(r"\s+", " ", unicodedata.normalize("NFKC", summary or "")).strip()
+    m = re.fullmatch(r"(.*[^\x00-\x7f].*?)\s*/\s*([\x00-\x7f]+)", s)
+    return m.group(1).strip() if m else s
+
+
+def gcal_fee(text):
+    """The fee on a description's 参加費 / Entry fee line: (fee, fee_to), fee_to when it gives two
+    (4000円もしくは5000円, the pack language deciding)."""
+    m = re.search(r"(?:参加費|entry\s*fee)\s*[:：]?\s*([^\n]{1,60})", text, re.I)
+    if not m:
+        return None, None
+    line = m.group(1)
+    fees = sorted({int((a or b).replace(",", "")) for a, b in YEN_RE.findall(line.replace("￥", "¥"))})
+    if not fees:
+        return yen_of(line), None
+    return fees[0], (fees[-1] if len(fees) > 1 else None)
+
+
+def parse_gcal(items, shop, today):
+    out = []
+    for it in items:
+        start = (it.get("start") or {}).get("dateTime") or ""
+        if it.get("status") == "cancelled" or not start:   # all-day entries are days off and notices
+            continue
+        summary, text = it.get("summary") or "", gcal_text(it.get("description"))
+        if GCAL_NOT_MAGIC.search(summary) or not (GCAL_MAGIC.search(summary) or formats_in(summary) or re.search(r"フォーマット|format", text, re.I)):
+            continue
+        when = datetime.fromisoformat(start.replace("Z", "+00:00")).astimezone(JST)
+        if when.date() < today:
+            continue
+        fm = re.search(r"(?:フォーマット|format)\s*[:：]\s*([^\n]{1,40})", text, re.I)
+        fee, fee_to = gcal_fee(text)
+        out.append({"d": when.date().isoformat(), "t": when.strftime("%H:%M"), "p": shop["p"], "c": shop["c"], "shop": "gcal",
+                    "store": shop["store"], "name": gcal_name(summary), "url": shop["page"],
+                    "f": formats_in(summary) or (formats_in(fm.group(1)) if fm else []), "fee": fee, "fee_to": fee_to})
+    return out
+
+
+def read_gcal(today, log, days=40):
+    key = os.environ.get("GOOGLE_API_KEY", "")
+    if not key:
+        log("  gcal: no GOOGLE_API_KEY secret: the shops' Google Calendars are not read")
+        return []
+    events = []
+    t0 = datetime.combine(today, datetime.min.time(), JST)
+    for shop in GCAL_SHOPS:
+        q = {"key": key, "singleEvents": "true", "orderBy": "startTime", "maxResults": "250", "timeZone": "Asia/Tokyo",
+             "timeMin": t0.isoformat(), "timeMax": (t0 + timedelta(days=days)).isoformat()}
+        try:
+            data = json.loads(fetch(GCAL_API.format(id=urllib.parse.quote(shop["id"])) + "?" + urllib.parse.urlencode(q)))
+        except Exception as e:   # never print the address: it carries the key
+            log(f"  gcal {shop['store']}: {type(e).__name__} {getattr(e, 'code', '')}")
+            continue
+        got = parse_gcal(data.get("items", []), shop, today)
+        log(f"  gcal {shop['store']}: {len(got)} Magic events of {len(data.get('items', []))} entries")
+        events += got
+    return events
+
+
 # ---- calendar pictures (by hand): shops' X posts and MINT's schedule pages
 MANUAL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "manual_events.json")
 # the events x_reader.py read automatically from the chosen accounts' pictures on X (kept in R2)
@@ -767,8 +856,9 @@ def same_event(a, b):
 
 def tidy(events):
     """One entry per event, sorted by day and start time. An event read by hand from a picture
-    that a shop also lists on Tonamel (or another read source) keeps that entry instead: its own
-    page, with the details (the owner's request, 2026-10-25)."""
+    that a shop also lists on Tonamel (or another read source, its own Google Calendar too) keeps
+    that entry instead: its own page, with the details (the owner's request, 2026-10-25); an event
+    from a shop's Google Calendar that Tonamel also lists keeps Tonamel's."""
     read = {}
     for e in events:
         if not hand_kept(e):
@@ -777,8 +867,13 @@ def tidy(events):
     for e in sorted(events, key=lambda e: (e["d"], e["t"] or "99:99", e["p"], e["store"], e["name"])):
         k = (e["d"], e["t"], e["shop"], e["store"], e["name"])
         twin = hand_kept(e) and next((o for o in read.get((e["d"], store_key(e["store"])), []) if same_event(e, o)), None)
-        if twin and twin.get("fee") is None and e.get("fee") is not None:
-            twin["fee"], twin["fee_to"] = e["fee"], e.get("fee_to")   # the picture's fee, where Tonamel gives none
+        # a shop's own calendar gives way to the same event on Tonamel (its own page, with the details)
+        twin = twin or e["shop"] == "gcal" and next((o for o in read.get((e["d"], store_key(e["store"])), [])
+                                                     if o["shop"] != "gcal" and same_event(e, o)), None)
+        if twin and e.get("fee") is not None and (twin.get("fee") is None or twin["shop"] == "gcal" and hand_kept(e)):
+            # the picture's fee, where Tonamel gives none, and over a shop calendar's (a repeating entry's
+            # notes can be older than the month's picture)
+            twin["fee"], twin["fee_to"] = e["fee"], e.get("fee_to")
         if k in seen or twin:
             continue
         seen.add(k)
@@ -839,7 +934,7 @@ def main():
                          "events": tidy(shops + got)}, log)
         return
     readers = {"hareruya": read_hareruya, "amenity": read_amenity, "yellowsub": read_yellowsub, "tonamel": read_tonamel, "cardwings": read_cardwings,
-               "manual": read_manual}
+               "gcal": read_gcal, "manual": read_manual}
     only = [s for s in args.only.split(",") if s]
     events, sources = [], {}
     for shop, reader in readers.items():

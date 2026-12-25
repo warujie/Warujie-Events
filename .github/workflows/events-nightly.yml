@@ -89,6 +89,8 @@ jobs:
       # Hareruya's fees: yesterday's cache, so each event page is read once (none yet on the first night)
       - name: Read the shops' event lists
         if: github.event_name != 'push'
+        env:
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}   # two shops' Google Calendars (none: they are skipped)
         run: |
           aws s3 cp "s3://warujie-price-data/hareruya_fees.json" hareruya_fees.json --endpoint-url "$R2_ENDPOINT" --only-show-errors || echo "No fee cache yet"
           python3 build_events.py --out site/events.json --fees hareruya_fees.json --x-events x_events.json
