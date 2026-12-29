@@ -1,0 +1,35 @@
+# Test only: does the GOOGLE_API_KEY secret read the shops' Google Calendars? Reads the calendars, publishes nothing.
+name: Test the Google Calendar key
+on:
+  push:
+    branches: [claude/project-thread-q0idja]
+    paths: [.github/workflows/gcal-key-test.yml]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - env:
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+        run: |
+          python3 - <<'PY'
+          import datetime, json, os, re, urllib.error, urllib.parse, urllib.request
+          import build_events as b
+          key = os.environ.get("GOOGLE_API_KEY", "")
+          print("::notice::secret set:", bool(key), "| spaces or line breaks around it:", key != key.strip())
+          for s in b.GCAL_SHOPS:   # why a calendar is refused: only the status words, never the address
+              url = b.GCAL_API.format(id=urllib.parse.quote(s["id"])) + "?" + urllib.parse.urlencode({"key": key.strip(), "maxResults": 1})
+              try:
+                  urllib.request.urlopen(url, timeout=30).read(); print("::notice::", s["store"], "readable")
+              except urllib.error.HTTPError as e:
+                  body = e.read().decode("utf-8", "replace")
+                  print("::notice::", s["store"], e.code, sorted(set(re.findall(r'"(?:reason|status)":\s*"([A-Za-z_]+)"', body))))
+          ev = b.read_gcal(datetime.datetime.now(b.JST).date(), lambda m: print("::notice::" + m))
+          for store in sorted({e.get("store", "") for e in ev}):
+              mine = [e for e in ev if e.get("store", "") == store]
+              for i in range(0, len(mine), 15):
+                  print("::notice::" + json.dumps(mine[i:i + 15], ensure_ascii=False))
+          PY
