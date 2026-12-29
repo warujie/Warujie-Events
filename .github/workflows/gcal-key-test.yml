@@ -27,9 +27,15 @@ jobs:
               except urllib.error.HTTPError as e:
                   body = e.read().decode("utf-8", "replace")
                   print("::notice::", s["store"], e.code, sorted(set(re.findall(r'"(?:reason|status)":\s*"([A-Za-z_]+)"', body))))
-          ev = b.read_gcal(datetime.datetime.now(b.JST).date(), lambda m: print("::notice::" + m))
-          for store in sorted({e.get("store", "") for e in ev}):
-              mine = [e for e in ev if e.get("store", "") == store]
-              for i in range(0, len(mine), 15):
-                  print("::notice::" + json.dumps(mine[i:i + 15], ensure_ascii=False))
+          import unicodedata
+          today = datetime.datetime.now(b.JST).date()
+          t0 = datetime.datetime.combine(today, datetime.time(), b.JST)
+          for s in b.GCAL_SHOPS:
+              q = {"key": key, "singleEvents": "true", "orderBy": "startTime", "maxResults": 250, "timeZone": "Asia/Tokyo", "timeMin": t0.isoformat(), "timeMax": (t0 + datetime.timedelta(days=40)).isoformat()}
+              items = json.loads(b.fetch(b.GCAL_API.format(id=urllib.parse.quote(s["id"])) + "?" + urllib.parse.urlencode(q)))["items"]
+              left = [((i.get("start") or {}).get("dateTime") or (i.get("start") or {}).get("date"), i.get("summary")) for i in items if not b.parse_gcal([i], s, today)]
+              print("::notice::LEFT " + s["store"] + " " + json.dumps(left, ensure_ascii=False))
+              ev = b.parse_gcal(items, s, today)
+              for i in range(0, len(ev), 12):
+                  print("::notice::" + json.dumps(ev[i:i + 12], ensure_ascii=False))
           PY
