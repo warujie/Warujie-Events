@@ -95,7 +95,7 @@ YELLOWSUB = [
 STORE_AREA = {
     ("hareruya", "トーナメントセンター東京"): "高田馬場", ("hareruya", "TCG BAR 飲める屋"): "高田馬場",
     ("hareruya", "トーナメントセンター大阪"): "梅田", ("amenity", "池袋パワー9店"): "池袋", ("amenity", "なんば2号店"): "なんば",
-    ("mint", "GAMES 池袋店"): "池袋", ("mint", "横浜店"): "横浜", ("x", "東京MTG"): "岩本町",
+    ("mint", "GAMES 池袋店"): "池袋", ("mint", "横浜店"): "横浜", ("x", "東京MTG"): "岩本町", ("gcal", "東京MTG"): "岩本町",
     ("x", "ゲームショップとど"): "高田馬場",
 }
 YELLOWSUB_AREA = {
@@ -677,9 +677,10 @@ def gcal_text(html):
 
 
 def gcal_name(summary):
-    """'コマンダー交流会甘口/Commander Social Gathering' -> 'コマンダー交流会甘口': the Japanese half of a two-language title."""
+    """'コマンダー交流会甘口/Commander Social Gathering' -> 'コマンダー交流会甘口': the Japanese half of a two-language
+    title (a shop's note after the English half, 【遅割適用イベント】, goes with it)."""
     s = re.sub(r"\s+", " ", unicodedata.normalize("NFKC", summary or "")).strip()
-    m = re.fullmatch(r"(.*[^\x00-\x7f].*?)\s*/\s*([\x00-\x7f]+)", s)
+    m = re.fullmatch(r"(.*[^\x00-\x7f].*?)\s*/\s*[\x00-\x7f]+(?:【[^】]*】)?", s)
     return m.group(1).strip() if m else s
 
 
@@ -710,6 +711,8 @@ def parse_gcal(items, shop, today):
             continue
         fm = re.search(r"(?:フォーマット|format)\s*[:：]\s*([^\n]{1,40})", text, re.I)
         fee, fee_to = gcal_fee(text)
+        if fee is None:   # 1000円カオスドラフト: the title says it
+            fee = yen_of(unicodedata.normalize("NFKC", summary))
         out.append({"d": when.date().isoformat(), "t": when.strftime("%H:%M"), "p": shop["p"], "c": shop["c"], "shop": "gcal",
                     "store": shop["store"], "name": gcal_name(summary), "url": shop["page"],
                     "f": formats_in(summary) or (formats_in(fm.group(1)) if fm else []), "fee": fee, "fee_to": fee_to})
@@ -854,6 +857,16 @@ def same_event(a, b):
     return bool(a["t"] and b["t"] and abs(minutes(a["t"]) - minutes(b["t"])) <= 30 and set(a.get("f") or []) & set(b.get("f") or []))
 
 
+def twin_of(e, others):
+    """The entry among others that is this same event, one with a format in common first. A shop's own
+    calendar lists several events at the same hour (a draft and Legacy at 19:00), so with one of its
+    entries, two that name different formats are two events."""
+    f = set(e.get("f") or [])
+    same = [o for o in others if same_event(e, o)
+            and not ("gcal" in (e["shop"], o["shop"]) and f and o.get("f") and not f & set(o["f"]))]
+    return next((o for o in same if f & set(o.get("f") or [])), same[0] if same else None)
+
+
 def tidy(events):
     """One entry per event, sorted by day and start time. An event read by hand from a picture
     that a shop also lists on Tonamel (or another read source, its own Google Calendar too) keeps
@@ -866,10 +879,11 @@ def tidy(events):
     seen, unique = set(), []
     for e in sorted(events, key=lambda e: (e["d"], e["t"] or "99:99", e["p"], e["store"], e["name"])):
         k = (e["d"], e["t"], e["shop"], e["store"], e["name"])
-        twin = hand_kept(e) and next((o for o in read.get((e["d"], store_key(e["store"])), []) if same_event(e, o)), None)
+        others = read.get((e["d"], store_key(e["store"])), [])
+        twin = twin_of(e, others) if hand_kept(e) else None
         # a shop's own calendar gives way to the same event on Tonamel (its own page, with the details)
-        twin = twin or e["shop"] == "gcal" and next((o for o in read.get((e["d"], store_key(e["store"])), [])
-                                                     if o["shop"] != "gcal" and same_event(e, o)), None)
+        if e["shop"] == "gcal":
+            twin = twin_of(e, [o for o in others if o["shop"] != "gcal"])
         if twin and e.get("fee") is not None and (twin.get("fee") is None or twin["shop"] == "gcal" and hand_kept(e)):
             # the picture's fee, where Tonamel gives none, and over a shop calendar's (a repeating entry's
             # notes can be older than the month's picture)

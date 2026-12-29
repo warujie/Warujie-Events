@@ -148,11 +148,14 @@ forbids automated collection without written permission, and pages need a login)
   in the title (`GCAL_MAGIC`), a format, or a フォーマット line in the notes. The name is the title's
   Japanese half (`gcal_name()`: コマンダー交流会甘口/Commander Social Gathering → コマンダー交流会甘口),
   the format the title's or the notes' フォーマット line, and the fee the notes' 参加費 line
-  (`gcal_fee()`; two sums, 4000円もしくは5000円, are `fee` and `fee_to`). Each links to the shop's page,
+  (`gcal_fee()`; two sums, 4000円もしくは5000円, are `fee` and `fee_to`), else a sum in the title
+  (1000円カオスドラフト). Each links to the shop's page,
   never to Google. `shop` `gcal`. The same event read by hand from the shop's picture gives way to the
   calendar's, but its fee wins (a repeating entry's notes can be older than the month's picture); the
-  same event on Tonamel wins over the calendar's (`tidy()`). **To add a shop:** a line in `GCAL_SHOPS`,
-  with the owner's yes.
+  same event on Tonamel wins over the calendar's (`tidy()`). A calendar lists several events at one hour
+  (東京MTG's draft and Legacy at 19:00), so `twin_of()` matches the one with a format in common, and two
+  that name different formats stay two events. **To add a shop:** a line in `GCAL_SHOPS`,
+  with the owner's yes, and its neighbourhood in `STORE_AREA`.
 - **CANTRIP** (the owner's request of 2026-10-26, in place of its X posts): the monthly schedule
   picture on its 八王子 store page, listed under `pages` in `x_accounts.json` and read by
   `x_reader.py` (below) in each nightly run: one page a night, and the picture is read only when it
